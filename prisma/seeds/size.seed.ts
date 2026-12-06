@@ -5505,5 +5505,5 @@ export async function SizeSeed(prisma: PrismaClient) {
         })
     }
 
-    // console.log(cats.count, "Sizescreated");
+    console.log("Sizescreated");
 }
