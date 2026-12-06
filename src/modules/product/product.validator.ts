@@ -1,6 +1,9 @@
 import { body, query, ValidationChain } from "express-validator";
 
-export const addProductValidator: ValidationChain[] = [
+const SIZE_FORMATS = ["UK", "US", "EU", "FR", "IT", "LETTER"];
+
+// every product field except the size (website and assisted sell both add productSizeRules)
+export const productBaseRules: ValidationChain[] = [
   // Basic Info
   body("title")
     .trim()
@@ -20,20 +23,21 @@ export const addProductValidator: ValidationChain[] = [
     .isFloat({ min: 0, max: 100 }).withMessage("discountPct must be between 0 to 100"),
 
   // Relations (IDs)
-  body("brandId")
-    .trim()
-    .notEmpty().withMessage("Brand is required")
+  // brand: { id, name }; id = a brand from the list, otherwise name = a brand typed by the seller
+  body("brand")
+    .isObject().withMessage("Brand is required")
+    .custom((brand) => Boolean(brand?.id) || (typeof brand?.name === "string" && brand.name.trim() !== ""))
+    .withMessage("Select a brand or enter your brand"),
+
+  body("brand.id")
+    .optional({ values: "null" })
     .isUUID().withMessage("Invalid brand ID"),
 
-  body("sizeId")
+  body("brand.name")
+    .optional({ values: "null" })
+    .isString().withMessage("Brand must be a string")
     .trim()
-    .notEmpty().withMessage("Size is required")
-    .isUUID().withMessage("Invalid size ID"),
-
-  body("SizeFormat")
-    .trim()
-    .notEmpty().withMessage("Size format is required")
-    .isIn(["UK", "US", "EU", "FR", "IT", "LETTER"]).withMessage("Invalid size format"),
+    .isLength({ max: 50 }).withMessage("Brand must be at most 50 characters"),
 
   body("categoryId")
     .trim()
@@ -100,6 +104,31 @@ export const addProductValidator: ValidationChain[] = [
     .optional()
     .isBoolean().withMessage("Donation Privacy must be a boolean").toBoolean(),
 ];
+
+// size: { id, name, format }; id = a size from the list, otherwise name = a custom size
+export const productSizeRules: ValidationChain[] = [
+  body("size")
+    .isObject().withMessage("Size is required")
+    .custom((size) => Boolean(size?.id) || (typeof size?.name === "string" && size.name.trim() !== ""))
+    .withMessage("Select a size or enter a custom size"),
+
+  body("size.id")
+    .optional({ values: "null" })
+    .isUUID().withMessage("Invalid size ID"),
+
+  body("size.name")
+    .optional({ values: "null" })
+    .isString().withMessage("Custom size must be a string")
+    .trim()
+    .isLength({ max: 30 }).withMessage("Custom size must be at most 30 characters"),
+
+  body("size.format")
+    .trim()
+    .notEmpty().withMessage("Size format is required")
+    .isIn(SIZE_FORMATS).withMessage("Invalid size format"),
+];
+
+export const addProductValidator: ValidationChain[] = [...productBaseRules, ...productSizeRules];
 
 export const productByTypeValidator = [
   query('type')

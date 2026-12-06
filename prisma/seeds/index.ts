@@ -3,6 +3,7 @@ import { BandgeSeed } from "./badge.seed";
 import { BrandmaterialySeed } from "./brandMaterial.seed";
 import { CategorySeed } from "./category.seed";
 import { KeywordSeed } from "./keyword.seed";
+import { SizeSeed } from "./size.seed";
 import { UserSeed } from "./user.seed";
 
 async function main() {
@@ -16,6 +17,8 @@ async function main() {
     // await UserSeed(prisma);
 
     // await BrandmaterialySeed(prisma);
+
+    await SizeSeed(prisma);
 
 }
 

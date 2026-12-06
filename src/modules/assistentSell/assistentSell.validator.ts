@@ -1,5 +1,5 @@
 import { body, query, ValidationChain } from "express-validator";
-import { addProductValidator } from "../product/product.validator";
+import { productBaseRules, productSizeRules } from "../product/product.validator";
 
 export const assistentSellValidator: ValidationChain[] = [
 
@@ -89,6 +89,7 @@ export const addAssitedSellListingValidator: ValidationChain[] = [
         .trim()
         .notEmpty().withMessage("Assistent Sell ID is required"),
 
-    ...addProductValidator
+    ...productBaseRules,
+    ...productSizeRules,
 
 ]

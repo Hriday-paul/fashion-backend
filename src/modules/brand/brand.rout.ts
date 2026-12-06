@@ -2,11 +2,12 @@ import { Router } from "express";
 
 import { brandController } from "./brand.controller";
 import { rateLimiter } from "../../middleware/RateLimiter";
-import auth from "../../middleware/auth";
+import auth, { PublicAuth } from "../../middleware/auth";
 import { Role } from "../../../generated/prisma/enums";
 
 const router = Router();
-router.get("/", brandController.allBrands);
+// public; an admin token may add ?includeCustom=true to also list seller-created brands
+router.get("/", PublicAuth(), brandController.allBrands);
 
 router.post("/", rateLimiter(), auth(Role.ADMIN), brandController.addNewBrand);
 

@@ -17,17 +17,21 @@ import { redisKeys } from '../../redis/keys';
 import { offerService } from '../offer/offer.service';
 import { userService } from '../user/user.service';
 import { sellCountriesService } from '../sellCountries/sellCountries.service';
+import { ProductSizeInput, sizeService } from '../size/size.service';
+import { brandService, ProductBrandInput } from '../brand/brand.service';
 
 type ProductOtherPayload = {
     images: { key: string, url: string }[],
     charities: string[],
     donationPrivacy: boolean,
-    meterials : string[]
+    meterials : string[],
+    size?: ProductSizeInput,
+    brand?: ProductBrandInput
 }
 
 const addNewProduct = async (payload: Product & ProductOtherPayload, role: string, userId: string) => {
 
-    const { images, charities, donationPrivacy, createdAt, updatedAt, catagory_hierarchy, finalPrice, discountPct, price, meterials, ...morePayload } = payload;
+    const { images, charities, donationPrivacy, createdAt, updatedAt, catagory_hierarchy, finalPrice, discountPct, price, meterials, size, brand, ...morePayload } = payload;
 
     //charity required for all roles, without eco friendly store and charity shop and charitable organization
 
@@ -49,19 +53,24 @@ const addNewProduct = async (payload: Product & ProductOtherPayload, role: strin
         throw new AppError(httpStatus.CONFLICT, "Please, select next catalog")
     }
 
-    //the size must match the chosen format: LETTER uses the letter size group, other formats the size group
-    const size = await prisma.size.findUnique({ where: { id: payload?.sizeId } });
+    // the website and assisted sell both send size: { id, name, format }: a listed size or a custom one
     if (!size) {
-        throw new AppError(httpStatus.NOT_FOUND, "Selected size doesn't exist")
+        throw new AppError(httpStatus.BAD_REQUEST, "Size is required")
     }
-    // callers that do not send a format (assisted sell) get one derived from the size
-    if (!morePayload.SizeFormat) {
-        morePayload.SizeFormat = size.letterGroupId ? "LETTER" : "US";
+    const resolved = await sizeService.resolveProductSize({ categoryId: payload.categoryId, size });
+    const customSize = resolved.customSize;
+    // for a custom size the id is set when it is created, inside the transaction below
+    if (resolved.sizeId) morePayload.sizeId = resolved.sizeId;
+    morePayload.SizeFormat = resolved.SizeFormat;
+
+    // brand: { id, name }: a listed brand, an existing brand with the same name, or a new custom brand
+    if (!brand) {
+        throw new AppError(httpStatus.BAD_REQUEST, "Brand is required")
     }
-    const isLetterFormat = morePayload.SizeFormat === "LETTER";
-    if (isLetterFormat !== Boolean(size.letterGroupId)) {
-        throw new AppError(httpStatus.BAD_REQUEST, "Selected size doesn't match the size format")
-    }
+    const resolvedBrand = await brandService.resolveProductBrand(brand);
+    const customBrand = resolvedBrand.customBrand;
+    // for a new custom brand the id is set when it is created, inside the transaction below
+    if (resolvedBrand.brandId) morePayload.brandId = resolvedBrand.brandId;
 
     //get category hierarchy list
     const categories = await categoryService.getParentChain({ categoryId: payload?.categoryId });
@@ -114,24 +123,34 @@ const addNewProduct = async (payload: Product & ProductOtherPayload, role: strin
         throw new AppError(httpStatus.BAD_REQUEST, "Selling is not available in your country, will be available soon.");
     }
 
-    const res = await prisma.product.create({
-        data: {
-            images: { create: images },
-            charities: { create: finalcharities },
-            ...morePayload,
-            donationAnonymous: donationPrivacy,
-            price,
-            discountPct,
-            finalPrice: lastPrice,
-            stock: 1,
-            catagory_hierarchy: hierarchy,
-            userId,
-            materials: {
-                createMany: {
-                    data: meterials?.map(m => ({ materialId: m }))
+    // a custom size / brand is created only now, with the product, so a failed create leaves no stray row
+    const res = await prisma.$transaction(async (tx) => {
+        const sizeId = customSize ? (await tx.size.create({ data: customSize })).id : morePayload.sizeId;
+        const brandId = customBrand
+            ? (await tx.brand.create({ data: { name: customBrand.name, isCustom: true } })).id
+            : morePayload.brandId;
+
+        return tx.product.create({
+            data: {
+                images: { create: images },
+                charities: { create: finalcharities },
+                ...morePayload,
+                sizeId,
+                brandId,
+                donationAnonymous: donationPrivacy,
+                price,
+                discountPct,
+                finalPrice: lastPrice,
+                stock: 1,
+                catagory_hierarchy: hierarchy,
+                userId,
+                materials: {
+                    createMany: {
+                        data: meterials?.map(m => ({ materialId: m }))
+                    }
                 }
             }
-        }
+        });
     });
 
     //check badge
@@ -639,9 +658,11 @@ const similarProductsFromSeller = async (productId: string, currentUser?: string
                     name: true
                 }
             },
+            // shown in the seller's format, with the UK value as an approximation
+            SizeFormat: true,
             size: {
                 select: {
-                    title: true
+                    title: true, UK: true, US: true, EU: true, FR: true, IT: true
                 }
             },
 
@@ -729,9 +750,11 @@ const sameCategoryProducts = async (productId: string, currentUser?: string) => 
                     name: true
                 }
             },
+            // shown in the seller's format, with the UK value as an approximation
+            SizeFormat: true,
             size: {
                 select: {
-                    title: true
+                    title: true, UK: true, US: true, EU: true, FR: true, IT: true
                 }
             },
 
@@ -818,9 +841,11 @@ const sameColorProducts = async (productId: string, currentUser?: string) => {
                     name: true
                 }
             },
+            // shown in the seller's format, with the UK value as an approximation
+            SizeFormat: true,
             size: {
                 select: {
-                    title: true
+                    title: true, UK: true, US: true, EU: true, FR: true, IT: true
                 }
             },
 
@@ -875,6 +900,8 @@ const newArrivalProducts = async () => {
                 },
                 take: 1,
             },
+            // product cards show the size in the seller's format
+            size: true,
         },
     })
 

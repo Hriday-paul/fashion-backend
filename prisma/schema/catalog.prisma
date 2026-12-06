@@ -44,6 +44,8 @@ model Brand {
     id   String @id @default(uuid())
     name String
 
+    isCustom Boolean @default(false) // if true, this brand is created by seller, otherwise, it is a system brand
+
     order Int @default(autoincrement())
 
     brandByCategories BrandByCategory[]
@@ -54,6 +56,7 @@ model Brand {
     updatedAt DateTime @updatedAt
 
     @@map("brands")
+    @@index([isCustom])
 }
 
 model materialByCategory {
@@ -114,8 +117,9 @@ model SizeGroup{
     sizes Size[]
 
     sizeCategories SizeCategoryGroup[]
-    
 
+    allowedCustomSize Boolean @default(false) // if true, seller can add custom size for this category, otherwise, only sizes in this group are allowed
+    
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
     @@map("sizeGroups")

@@ -2298,6 +2298,8 @@ const orders = async (query: Record<string, unknown>, options: TPaginationOption
                                     name: true
                                 }
                             },
+                            // the seller's chosen size format, used with the size values above
+                            SizeFormat: true,
                             size: {
                                 select: {
                                     title: true, UK: true, US: true, EU: true, FR: true, IT: true
@@ -2539,6 +2541,8 @@ const ordersAsASeller = async (sellerId: string, query: Record<string, unknown>,
                                     name: true
                                 }
                             },
+                            // the seller's chosen size format, used with the size values above
+                            SizeFormat: true,
                             size: {
                                 select: {
                                     title: true, UK: true, US: true, EU: true, FR: true, IT: true
@@ -2775,6 +2779,8 @@ const ordersAsABuyer = async (buyerId: string, query: Record<string, unknown>, o
                                     name: true
                                 }
                             },
+                            // the seller's chosen size format, used with the size values above
+                            SizeFormat: true,
                             size: {
                                 select: {
                                     title: true, UK: true, US: true, EU: true, FR: true, IT: true
@@ -3048,6 +3054,8 @@ const authenticationOrders = async (query: Record<string, unknown>, options: TPa
                                     name: true
                                 }
                             },
+                            // the seller's chosen size format, used with the size values above
+                            SizeFormat: true,
                             size: {
                                 select: {
                                     title: true, UK: true, US: true, EU: true, FR: true, IT: true
@@ -4900,6 +4908,8 @@ const orderDetails = async (orderNumber: string) => {
                                     name: true
                                 }
                             },
+                            // the seller's chosen size format, used with the size values above
+                            SizeFormat: true,
                             size: {
                                 select: {
                                     title: true, UK: true, US: true, EU: true, FR: true, IT: true

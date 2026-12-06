@@ -4,12 +4,16 @@ import sendResponse from "../../utils/sendResponse";
 import httpStatus from "http-status";
 import { brandService } from "./brand.service";
 import pick from "../../shared/pick";
+import { Role } from "../../../generated/prisma/enums";
 
 const allBrands = catchAsync(async (req: Request, res: Response) => {
 
   const query = pick(req.query, ["categoryId"])
 
-  const result = await brandService.brands(query);
+  // custom (seller-created) brands are listed only for an admin who asks for them
+  const includeCustom = req.query.includeCustom === "true" && req.user?.role === Role.ADMIN;
+
+  const result = await brandService.brands(query, { includeCustom });
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,

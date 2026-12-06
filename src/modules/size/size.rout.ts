@@ -9,6 +9,7 @@ import {
     createSizeGroupValidator,
     groupNameValidator,
     removeFromCategoryValidator,
+    updateSizeGroupValidator,
     updateSizeValidator,
 } from "./size.validator";
 import { rateLimiter } from "../../middleware/RateLimiter";
@@ -24,7 +25,7 @@ router.get("/", sizeController.getSizes);
 // size groups
 router.get("/groups", auth(Role.ADMIN), sizeController.allSizeGroups);
 router.post("/groups", ...admin, createSizeGroupValidator, req_validator(), sizeController.createSizeGroup);
-router.patch("/groups/:id", ...admin, groupNameValidator, req_validator(), sizeController.updateSizeGroup);
+router.patch("/groups/:id", ...admin, updateSizeGroupValidator, req_validator(), sizeController.updateSizeGroup);
 router.delete("/groups/:id", ...admin, sizeController.deleteSizeGroup);
 router.post("/groups/:id/sizes", ...admin, addSizeValidator, req_validator(), sizeController.addSizeToGroup);
 

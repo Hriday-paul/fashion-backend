@@ -5,19 +5,23 @@ import { redisPub } from "../../redis";
 import { redisKeys } from "../../redis/keys";
 import { categoryService } from "../category/category.service";
 
-type Formats = { UK: string; US: string; EU: string; FR: string; IT: string };
-
 const FORMAT_KEYS = ["UK", "US", "EU", "FR", "IT"] as const;
 
-// title is never collected, it always mirrors the US value
-const toSizeData = (f: Formats) => ({
-    title: f.US,
-    UK: f.UK,
-    US: f.US,
-    EU: f.EU,
-    FR: f.FR,
-    IT: f.IT,
-});
+type FormatKey = (typeof FORMAT_KEYS)[number];
+type Formats = Partial<Record<FormatKey, string | null>>;
+
+// every format is optional, but a size needs at least one; empty formats are stored as null
+const toSizeData = (formats: Formats) => {
+    const clean = Object.fromEntries(
+        FORMAT_KEYS.map((key) => [key, formats[key]?.trim() || null])
+    ) as Record<FormatKey, string | null>;
+
+    // title is never collected: it mirrors US, or the first format that is filled
+    const title = clean.US ?? FORMAT_KEYS.map((key) => clean[key]).find(Boolean);
+    if (!title) throw new AppError(httpStatus.BAD_REQUEST, "At least one size format (UK, US, EU, FR, IT) is required");
+
+    return { title, ...clean };
+};
 
 // letter sizes take a single value that fills every format
 const letterData = (value: string) => toSizeData({ UK: value, US: value, EU: value, FR: value, IT: value });
@@ -33,20 +37,27 @@ const allSizeGroups = async () => {
     });
 };
 
-const createSizeGroupImpl = async (payload: { groupName: string; sizes: Formats[] }) => {
+const createSizeGroupImpl = async (payload: { groupName: string; allowedCustomSize?: boolean; sizes: Formats[] }) => {
     return prisma.sizeGroup.create({
         data: {
             groupName: payload.groupName,
+            allowedCustomSize: payload.allowedCustomSize ?? false,
             sizes: { create: payload.sizes.map(toSizeData) },
         },
         include: sizeOrder,
     });
 };
 
-const updateSizeGroupImpl = async (id: string, payload: { groupName: string }) => {
+const updateSizeGroupImpl = async (id: string, payload: { groupName?: string; allowedCustomSize?: boolean }) => {
     const group = await prisma.sizeGroup.findUnique({ where: { id } });
     if (!group) throw new AppError(httpStatus.NOT_FOUND, "Size group not found");
-    return prisma.sizeGroup.update({ where: { id }, data: { groupName: payload.groupName }, include: sizeOrder });
+
+    // only touch the fields that were sent
+    const data = {
+        ...(payload.groupName !== undefined ? { groupName: payload.groupName } : {}),
+        ...(payload.allowedCustomSize !== undefined ? { allowedCustomSize: payload.allowedCustomSize } : {}),
+    };
+    return prisma.sizeGroup.update({ where: { id }, data, include: sizeOrder });
 };
 
 const deleteSizeGroupImpl = async (id: string) => {
@@ -99,7 +110,7 @@ const addLetterSizeImpl = async (payload: { value: string }) => {
 
 // ---------- single size ----------
 
-const updateSizeImpl = async (sizeId: string, payload: Partial<Formats> & { value?: string }) => {
+const updateSizeImpl = async (sizeId: string, payload: Formats & { value?: string }) => {
     const size = await prisma.size.findUnique({ where: { id: sizeId } });
     if (!size) throw new AppError(httpStatus.NOT_FOUND, "Size not found");
 
@@ -108,9 +119,8 @@ const updateSizeImpl = async (sizeId: string, payload: Partial<Formats> & { valu
         return prisma.size.update({ where: { id: sizeId }, data: letterData(payload.value) });
     }
 
-    const missing = FORMAT_KEYS.filter((key) => !payload[key]);
-    if (missing.length) throw new AppError(httpStatus.BAD_REQUEST, `${missing.join(", ")} size is required`);
-    return prisma.size.update({ where: { id: sizeId }, data: toSizeData(payload as Formats) });
+    // the full set of formats is sent; a missing or empty one clears that format
+    return prisma.size.update({ where: { id: sizeId }, data: toSizeData(payload) });
 };
 
 const dltSizeImpl = async (sizeId: string) => {
@@ -255,14 +265,21 @@ const removeFromCategory = async (...args: Parameters<typeof removeFromCategoryI
 
 const sizeSelect = { sizes: { orderBy: { order: "asc" as const }, select: { id: true, title: true, UK: true, US: true, EU: true, FR: true, IT: true, order: true } } };
 
-type SizeListItem = { id: string; groupName: string; isLetter: boolean; sizes: unknown[] };
+type SizeListItem = { id: string; groupName: string; isLetter: boolean; allowedCustomSize: boolean; sizes: unknown[] };
 
 const getSizes = async (categoryId?: string): Promise<SizeListItem[]> => {
     const cacheKey = await redisKeys.sizesKey({ categoryId });
     const cached = await redisPub.get(cacheKey);
     if (cached) return JSON.parse(cached);
 
-    const toItem = (group: { id: string; groupName: string; sizes: unknown[] }, isLetter: boolean) => ({ id: group.id, groupName: group.groupName, isLetter, sizes: group.sizes });
+    // only size groups can allow custom sizes; the letter group never does
+    const toItem = (group: { id: string; groupName: string; sizes: unknown[]; allowedCustomSize?: boolean }, isLetter: boolean) => ({
+        id: group.id,
+        groupName: group.groupName,
+        isLetter,
+        allowedCustomSize: !isLetter && Boolean(group.allowedCustomSize),
+        sizes: group.sizes,
+    });
 
     let result: SizeListItem[] = [];
 
@@ -297,7 +314,62 @@ const getSizes = async (categoryId?: string): Promise<SizeListItem[]> => {
     return result;
 };
 
+// ---------- product size (list item) ----------
+
+type SizeFormatValue = FormatKey | "LETTER";
+
+export type ProductSizeInput = { id?: string | null; name?: string | null; format: SizeFormatValue };
+
+// either an existing size (sizeId) or the data for a new standalone custom size (customSize)
+type ResolvedProductSize = { SizeFormat: SizeFormatValue } & (
+    | { sizeId: string; customSize?: undefined }
+    | { sizeId?: undefined; customSize: ReturnType<typeof toSizeData> }
+);
+
+const resolveProductSize = async ({ categoryId, size }: { categoryId: string; size: ProductSizeInput }): Promise<ResolvedProductSize> => {
+    const { id, format } = size;
+    const name = size.name?.trim();
+
+    // the size group and letter group assigned to the (leaf) category
+    const row = await prisma.sizeCategoryGroup.findUnique({ where: { categoryId }, include: { sizeGroup: true } });
+
+    if (id) {
+        const existing = await prisma.size.findUnique({ where: { id } });
+        if (!existing) throw new AppError(httpStatus.NOT_FOUND, "Selected size doesn't exist");
+
+        // LETTER uses the category's letter group, other formats its size group; this also
+        // keeps other sellers' standalone custom sizes (no group) out of reach
+        const belongs = format === "LETTER"
+            ? Boolean(existing.letterGroupId) && existing.letterGroupId === row?.letterSizeGroupId
+            : Boolean(existing.groupId) && existing.groupId === row?.sizeGroupId;
+        if (!belongs) throw new AppError(httpStatus.BAD_REQUEST, "Selected size doesn't match the category or size format");
+
+        // formats are optional per size, so the chosen one must have a value
+        if (format !== "LETTER" && !existing[format]) {
+            throw new AppError(httpStatus.BAD_REQUEST, `Selected size has no ${format} value`);
+        }
+        return { sizeId: existing.id, SizeFormat: format };
+    }
+
+    if (!name) throw new AppError(httpStatus.BAD_REQUEST, "Size is required");
+    if (format === "LETTER") throw new AppError(httpStatus.BAD_REQUEST, "Custom size is not available for letter sizes");
+
+    const sizeGroup = row?.sizeGroup;
+    if (!sizeGroup?.allowedCustomSize) throw new AppError(httpStatus.BAD_REQUEST, "Custom size is not allowed for this category");
+
+    // a custom size may not repeat a size of the group in the same format
+    const duplicate = await prisma.size.findFirst({
+        where: { groupId: sizeGroup.id, [format]: { equals: name, mode: "insensitive" } },
+        select: { id: true },
+    });
+    if (duplicate) throw new AppError(httpStatus.CONFLICT, "This size already exists, please select it from the list");
+
+    // standalone size (no group): only the chosen format is filled, title = name
+    return { customSize: toSizeData({ [format]: name }), SizeFormat: format };
+};
+
 export const sizeService = {
+    resolveProductSize,
     getSizes,
     allSizeGroups,
     createSizeGroup,

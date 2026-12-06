@@ -14,6 +14,7 @@ import { redisPub } from '../../redis';
 import { sendSMS } from '../../utils/smsSender';
 import bcrypt from 'bcrypt'
 import { emailQueue } from '../../queues/email.queue';
+import { createToken } from '../auth/auth.utils';
 
 const verifyOtp = async (token: string, otp: string) => {
 
@@ -61,6 +62,17 @@ const verifyOtp = async (token: string, otp: string) => {
   }
 
 
+  // first verification of a new account (forgot password re-verifies an already verified account)
+  const isSignupVerification = !user?.auth?.isverified;
+
+  // an account that needs no approval is signed in straight away, like a login, instead of being sent to sign in
+  const signIn =
+    isSignupVerification &&
+    user?.auth?.approval_status === "Approved" &&
+    !!user?.auth?.status &&
+    !user?.auth?.isDeleted &&
+    !user?.isDeleted;
+
   const updateUser = await prisma.user.update(
     {
       where: { id: user?.id },
@@ -71,7 +83,8 @@ const verifyOtp = async (token: string, otp: string) => {
               otp: "0",
               expiredAt: moment().add(3, 'minute').toDate(),
               otp_status: true,
-              isverified: true
+              isverified: true,
+              ...(signIn ? { last_loginAt: new Date(), logedIn: true } : {}),
             }
           }
         }
@@ -89,7 +102,38 @@ const verifyOtp = async (token: string, otp: string) => {
     expiresIn: '7d', //7 days
   });
 
-  return { user: updateUser, accessToken: accessToken };
+  const authUser = { ...updateUser, auth: { role: user?.auth?.role } };
+
+  if (!signIn) {
+    // signup that still needs approval (finish step), or forgot password: a short-lived step token only
+    return { user: authUser, accessToken, loggedIn: false };
+  }
+
+  // same session as loginUser: 7-day access token + 30-day refresh token
+  const refreshToken = createToken(
+    jwtPayload,
+    config.jwt_refresh_secret as string,
+    60 * 60 * 24 * 30, // 30 days
+  );
+
+  // loginUser sends this on a first login; this is the account's first sign-in
+  await notificationQueue.add(jobs.notification, {
+    allowPushNotification: true,
+    payload: {
+      title: `Welcome to the Fashi-on!🎉`,
+      message: `Complete your profile by adding a profile picture, social links and personal details to make it your own.`,
+      actorId: user?.id,
+      receiverId: user?.id,
+      entityId: user?.userName,
+      entityType: "OTHER",
+      entityImgs: [],
+      type: "WELLCOME",
+      fcmToken: user?.fcmToken,
+      groupKeyId: null,
+    }
+  })
+
+  return { user: authUser, accessToken, refreshToken, loggedIn: true };
 };
 
 const resendOtp = async (email: string) => {

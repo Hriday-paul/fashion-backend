@@ -188,6 +188,8 @@ const myRequests = async (sellerId: string, query: Record<string, unknown>, opti
                             url: true
                         }
                     },
+                    // the seller's chosen size format, used with the size values above
+                    SizeFormat: true,
                     size: {
                         select: {
                             title: true, UK: true, US: true, EU: true, FR: true, IT: true,
@@ -861,6 +863,8 @@ const assitedSellsEarnings = async (query: Record<string, unknown>, options: TPa
                             name: true
                         }
                     },
+                    // the seller's chosen size format, used with the size values above
+                    SizeFormat: true,
                     size: {
                         select: {
                             title: true, UK: true, US: true, EU: true, FR: true, IT: true
