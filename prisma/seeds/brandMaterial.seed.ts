@@ -3520,6 +3520,10 @@ export async function BrandmaterialySeed(prisma: PrismaClient) {
         }
     ]
 
+    //delete existing brands and materials
+    await prisma.brand.deleteMany();
+    await prisma.material.deleteMany();
+
     const materials = await prisma.material.createMany({
         data: material,
         skipDuplicates: true
