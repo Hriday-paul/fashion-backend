@@ -3,8 +3,8 @@ import config from '../config';
 
 export const sendEmail = async (to: string, subject: string, html: string) => {
   const transporter = nodemailer.createTransport({
-    host: 'smtp.gmail.com.',
-    port:  587,
+    host: 'smtp.office365.com',
+    port: 587,
     secure: false,
     auth: {
       user: config.nodemailer_host_email,
@@ -13,7 +13,10 @@ export const sendEmail = async (to: string, subject: string, html: string) => {
   });
 
   const res = await transporter.sendMail({
-    from: 'hridoychandrapaul.10@gmail.com', // sender address
+    from: {
+      name: 'Fashi-ON',
+      address: config.nodemailer_host_email!,
+    },
     to, // list of receivers
     subject,
     text: '', // plain text body
