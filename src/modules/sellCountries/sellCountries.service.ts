@@ -68,8 +68,10 @@ const deleteSellCountry = async (id: string) => {
 const getCountryByCode = async (code: string) => {
     const cacheKey = await redisKeys.sellCountryByCodeKey({ code });
     const cachedData = await redisPub.get(cacheKey);
-    if (cachedData) {
 
+    console.log(cachedData, "cachedData", code, "code");
+
+    if (cachedData) {
         return JSON.parse(cachedData);
     }
 

@@ -996,7 +996,7 @@ const bundleDiscount = async (userId: string) => {
 
     const res = await prisma.bundleDiscount.findFirst({ where: { sellerId: userId }, include: { tiers: true } });
 
-    const result = res ?? { enabled: false, tiers: [] };
+    const result = res ? res : { enabled: false, tiers: [] };
 
     //set cache for 1 hour
     await redisPub.setEx(cacheKey, 3600, JSON.stringify(result));
